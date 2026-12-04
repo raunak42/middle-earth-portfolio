@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // vendored as-is (the papercraft kit, MIT)
+    "lib/papercraft/**",
   ]),
 ]);
 

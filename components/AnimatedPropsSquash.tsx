@@ -485,24 +485,10 @@ export default function AnimatedPropsSquash() {
     const { scene } = get();
     const found: AnimEntry[] = [];
 
-    const bboxReport: Record<
-      string,
-      {
-        size: number[];
-        tallAxis: string;
-        configuredAxis: string;
-        match: boolean;
-        halfHeight: number;
-        anchor: string;
-        mode: string;
-      }
-    > = {};
-
     scene.traverse((child) => {
       const config = PROP_CONFIGS[child.name];
       if (!config) return;
 
-      const anchor = config.anchor ?? "floor";
       let halfHeight = 0;
 
       const measureMesh = (node: THREE.Object3D) => {
@@ -513,13 +499,6 @@ export default function AnimatedPropsSquash() {
             const size = new THREE.Vector3();
             bb.getSize(size);
 
-            const tallAxis =
-              size.x > size.y && size.x > size.z
-                ? "x"
-                : size.z > size.y
-                  ? "z"
-                  : "y";
-
             const halfExtent =
               config.axis === "x"
                 ? size.x / 2
@@ -528,30 +507,6 @@ export default function AnimatedPropsSquash() {
                   : size.y / 2;
 
             halfHeight = halfExtent;
-
-            const mode = config.rock
-              ? config.rock.rockWorldAxis
-                ? "rock-world-axis"
-                : "rock"
-              : config.lissajous
-                ? "lissajous"
-                : config.oscillateAngle
-                  ? "oscillate"
-                  : config.swayAngle
-                    ? "sway"
-                    : config.soarRadius
-                      ? "soar"
-                      : "stretch";
-
-            bboxReport[child.name] = {
-              size: size.toArray().map((v) => parseFloat(v.toFixed(3))),
-              tallAxis,
-              configuredAxis: config.axis,
-              match: tallAxis === config.axis,
-              halfHeight: parseFloat(halfExtent.toFixed(4)),
-              anchor,
-              mode,
-            };
           }
         }
       };
@@ -574,11 +529,6 @@ export default function AnimatedPropsSquash() {
         phaseY: Math.random() * Math.PI * 2,
       });
     });
-
-    console.log(
-      "[BBOX REPORT] mode = animation path taken | match:false = wrong axis config",
-      bboxReport,
-    );
 
     objectsRef.current = found;
   }, [get]);

@@ -8,6 +8,11 @@ import * as THREE from "three";
 import AnimatedPropsSquash from "@/components/AnimatedPropsSquash";
 import CameraRig from "@/components/CameraRig";
 import Cave from "@/components/Cave";
+import MoriaDiorama, { MoriaLights } from "@/components/moria/MoriaDiorama";
+import RiverDiorama, { RiverLights } from "@/components/river/RiverDiorama";
+import MellonDiorama, { MellonLights } from "@/components/mellon/MellonDiorama";
+import ShireDiorama, { ShireLights } from "@/components/shire/ShireDiorama";
+import PaperFrame from "@/components/PaperFrame";
 import SceneClickHandler from "@/components/SceneClickHandler";
 import { type InfoViewName } from "@/components/InfoView";
 
@@ -177,7 +182,7 @@ export default function ScenePanel({
   return (
     <Canvas
       className={`!h-full !w-full !block ${controlsDisabled ? "touch-pan-y" : "touch-none"}` }
-      shadows
+      shadows="basic"
       dpr={dpr}
       resize={CANVAS_RESIZE_OPTIONS}
       frameloop={frameloop}
@@ -185,13 +190,24 @@ export default function ScenePanel({
       gl={{
         antialias: true,
         powerPreference: "default",
-        preserveDrawingBuffer: true,
+        // nothing reads the canvas back; keeping the buffer made the browser copy it every frame (the
+        // "GPU stall due to ReadPixels" warning). Skipped frames (PaperFrame's cap) still show the last image.
+        preserveDrawingBuffer: false,
         toneMapping: THREE.CustomToneMapping,
         toneMappingExposure: 1.2,
       }}
     >
       <SceneReadyNotifier onReady={onReady} />
       <Cave />
+      <MoriaLights />
+      <MoriaDiorama />
+      <RiverLights />
+      <RiverDiorama />
+      <MellonLights />
+      <MellonDiorama />
+      <ShireLights />
+      <ShireDiorama />
+      <PaperFrame />
       <CameraRig disabled={controlsDisabled} zoom={zoom} />
       <AnimatedPropsSquash />
       <SceneClickHandler disabled={controlsDisabled} onViewClick={onViewClick} />

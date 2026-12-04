@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { MELLON_FRAME, MORIA_FRAME, RIVER_FRAME, SHIRE_FRAME, sceneState } from "@/components/sceneState";
 
 const BASE_RADIUS = 4.42;
 const MOBILE_RADIUS_MULTIPLIER = 1;
@@ -138,6 +139,80 @@ const NAZGUL_GALLOP_SURGE = 0.05;
 const NAZGUL_GALLOP_PITCH = 0.045;
 const NAZGUL_GALLOP_ROLL = 0.018;
 
+// ---- the table view -----------------------------------------------------------------------------------------------
+// Each scene is a paper diorama on the floor of its quadrant, seen like a model on a table (a long lens, 40-50 deg
+// down). The camera stays at the table the whole way round: it sweeps across a scene while you scroll (the hold),
+// then glides on along the table into the next one (the hand-over), never back out to the room. Progress p through a
+// scene's section: 0 at its start, 1 at the next one's.
+const HOLD = [0.15, 0.7] as const; // the sweep across a scene; from its end to the next scene's start, the hand-over
+/**
+ * The paper scenes along the journey, each a section on from the last (psi: the azimuth of its quadrant). The tall
+ * ones (the kings, the door in its cliff) are seen with a lower pitch, from a little further back, the look raised.
+ */
+const TABLE_SCENES = [
+  { name: "moria", frame: MORIA_FRAME, psi: 0, pitchDrop: 0, reach: 0, lift: 0, back: 1 },
+  { name: "river", frame: RIVER_FRAME, psi: Math.PI / 2, pitchDrop: THREE.MathUtils.degToRad(12), reach: 1.2, lift: 1.1, back: 1.18 },
+  { name: "mellon", frame: MELLON_FRAME, psi: Math.PI, pitchDrop: THREE.MathUtils.degToRad(10), reach: 1.1, lift: 1.0, back: 1.15 },
+  { name: "shire", frame: SHIRE_FRAME, psi: -Math.PI / 2, pitchDrop: THREE.MathUtils.degToRad(5), reach: 0.6, lift: 0.5, back: 1.06 },
+] as const;
+type TableScene = (typeof TABLE_SCENES)[number];
+const SCENE_READY: Record<TableScene["name"], () => boolean> = {
+  moria: () => sceneState.moriaReady,
+  river: () => sceneState.riverReady,
+  mellon: () => sceneState.mellonReady,
+  shire: () => sceneState.shireReady,
+};
+const MORIA_TARGET_H = 0.45;
+const MORIA_MOUSE_YAW = 0.045;
+const MORIA_MOUSE_PITCH = 0.03;
+const ROOM_FOV = 60;
+const PORTRAIT_ROOM_FOV = 66;
+const PORTRAIT_PULL_BACK = 0.1;
+// in portrait the opening view turns toward the About sign (the walk then passes the hobbit hole and Projects)
+const PORTRAIT_SHIRE_TURN = 0.5;
+// the room's puppets on poles (the walking Frodo, Frodo in his boat, Gollum, the Nazgul): retired, the paper scenes
+// have their own figures
+const ROOM_CHARACTERS = ["character_walk_root", "character_idle_root", "frodo_in_boat", "gollum_body", "nazgul"];
+const ROOM_NEAR = 0.001;
+
+// The table view for a landscape frame (16:10 and wider) and for a phone in portrait; frames in between blend.
+// psi: where it looks (plan angle, rad) at the two ends of the hold (the Balrog first, the gate last); r: how far
+// from the room's centre; dist and pitch keep the camera under the room's ceiling (y 9.97); halfWidth: how much of
+// the diorama the frame spans across (room units), so a phone sees the same story, closer.
+const TABLE_WIDE = { psi0: 0.52, psi1: 1.05, r: 6.3, dist: 12.2, pitch: 40, fov: 29 };
+const TABLE_TALL = { psi0: 0.4, psi1: 1.0, r: 6.5, dist: 10.8, pitch: 46, halfWidth: 2.7 };
+
+function smoothstep(a: number, b: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function tableView(aspect: number) {
+  const W = TABLE_WIDE, T = TABLE_TALL;
+  const k = smoothstep(1.6, 0.5, aspect); // 0 = landscape, 1 = phone in portrait
+  const L = THREE.MathUtils.lerp;
+  const dist = L(W.dist, T.dist, k);
+  // landscape keeps its vertical fov; narrower frames keep a width (from the landscape's down to the phone's)
+  const wideHalf = W.dist * Math.tan(THREE.MathUtils.degToRad(W.fov / 2)) * 1.6;
+  const half = L(wideHalf, T.halfWidth, k);
+  const fov =
+    aspect >= 1.6 ? W.fov : THREE.MathUtils.radToDeg(2 * Math.atan(half / (dist * Math.max(0.3, aspect))));
+  return {
+    psi0: L(W.psi0, T.psi0, k),
+    psi1: L(W.psi1, T.psi1, k),
+    r: L(W.r, T.r, k),
+    dist,
+    pitch: THREE.MathUtils.degToRad(L(W.pitch, T.pitch, k)),
+    fov,
+  };
+}
+
+const _roomQ = new THREE.Quaternion();
+const _tableQ = new THREE.Quaternion();
+const _tablePos = new THREE.Vector3();
+const _tableTarget = new THREE.Vector3();
+const _lookM = new THREE.Matrix4();
+
 const LOCAL_Y = new THREE.Vector3(0, 1, 0);
 const TWO_PI = Math.PI * 2;
 const MAX_FRAME_DELTA = 1 / 30;
@@ -174,6 +249,10 @@ type SectionFrodoSceneBase = {
   pathRotation: number;
 };
 
+function movementActivity(target: number, current: number, mouseLag: number) {
+  return Math.abs(target - current) > 0.0004 || Math.abs(mouseLag) > 0.002;
+}
+
 function smoothingFactor(amount: number, delta: number) {
   return 1 - Math.pow(1 - amount, delta * 60);
 }
@@ -195,6 +274,7 @@ export default function CameraRig({
   const gollumWalkTime = useRef(0);
   const floatTime = useRef(0);
   const elapsedTime = useRef(0);
+  const readyK = useRef<number[]>(TABLE_SCENES.map(() => 0));
 
   const walkY = useRef(WALK_Y_STOPPED);
   const idleY = useRef(IDLE_Y_STOPPED);
@@ -344,9 +424,10 @@ export default function CameraRig({
     const radiusOffset =
       Math.max(radiusWave, 0) * backwardAmplitude -
       Math.max(-radiusWave, 0) * forwardAmplitude;
-    const viewportRadiusMultiplier = isMobileViewport
-      ? MOBILE_RADIUS_MULTIPLIER
-      : 1;
+    // a phone in portrait stands further back with a slightly wider lens, so the hobbit hole and its signs fit
+    const portraitK = smoothstep(1, 0.5, size.width / Math.max(1, size.height));
+    const viewportRadiusMultiplier =
+      (isMobileViewport ? MOBILE_RADIUS_MULTIPLIER : 1) * (1 + PORTRAIT_PULL_BACK * portraitK);
     const dynamicRadius =
       (BASE_RADIUS + radiusOffset) *
       viewportRadiusMultiplier *
@@ -375,10 +456,14 @@ export default function CameraRig({
     smoothMouseY.current +=
       (mouseY.current - smoothMouseY.current) * mouseSmoothing;
 
+    const earlyP =
+      Math.atan2(-Math.cos(currentAngle.current), -Math.sin(currentAngle.current)) / (Math.PI / 2);
+    const lookAngle =
+      currentAngle.current + PORTRAIT_SHIRE_TURN * portraitK * (1 - smoothstep(-0.55, -0.1, earlyP));
     _target.set(
-      -Math.sin(currentAngle.current) * WALL_LOOK_AT_RADIUS,
+      -Math.sin(lookAngle) * WALL_LOOK_AT_RADIUS,
       WALL_LOOK_AT_HEIGHT,
-      -Math.cos(currentAngle.current) * WALL_LOOK_AT_RADIUS,
+      -Math.cos(lookAngle) * WALL_LOOK_AT_RADIUS,
     );
     _forward.subVectors(_target, _basePos).normalize();
     _right.crossVectors(_forward, _up).normalize();
@@ -388,8 +473,100 @@ export default function CameraRig({
       .addScaledVector(_right, smoothMouseX.current * MOUSE_LOOK_SENSITIVITY)
       .addScaledVector(_cameraUp, smoothMouseY.current * MOUSE_LOOK_SENSITIVITY);
 
-    camera.position.copy(_basePos);
-    camera.lookAt(_target.add(_lookOffset));
+    // the room camera
+    _target.add(_lookOffset);
+    _lookM.lookAt(_basePos, _target, _up);
+    _roomQ.setFromRotationMatrix(_lookM);
+
+    // each paper scene: how far into its section (0 at its start, 1 at the next one's), and how much it fills the view
+    const ps = TABLE_SCENES.map((sc, i) => {
+      // sections run on round the room (Mellon's wraps past the seam of atan2)
+      let p = earlyP - i;
+      if (p < -2) p += 4;
+      readyK.current[i] += ((SCENE_READY[sc.name]() ? 1 : 0) - readyK.current[i]) * smoothingFactor(0.05, frameDelta);
+      return p;
+    });
+    // the scene whose hold has begun last (its hold, or its hand-over to the next one)
+    let ci = ps.findIndex((p) => p >= HOLD[0] && p < 1 + HOLD[0]);
+    if (ci < 0) ci = 0;
+    const ni = (ci + 1) % TABLE_SCENES.length;
+    const cur: TableScene = TABLE_SCENES[ci], next: TableScene = TABLE_SCENES[ni];
+    const hold = Math.min(1, Math.max(0, (ps[ci] - HOLD[0]) / (HOLD[1] - HOLD[0])));
+    const hand = smoothstep(HOLD[1], 1 + HOLD[0], ps[ci]); // 0 through the hold, 1 at the next scene's start
+    TABLE_SCENES.forEach((sc, i) => {
+      const w = (i === ci ? 1 - hand : i === ni ? hand : 0) * readyK.current[i];
+      sceneState[sc.name] = w;
+      sceneState[`${sc.name}P`] = ps[i];
+    });
+    // how much the table view holds the camera (it falls back to the room's only while a scene is still loading)
+    const tableW = THREE.MathUtils.lerp(readyK.current[ci], readyK.current[ni], hand);
+    // the one light that casts the paper's shadow: the scene filling most of the view, if it is up (else Moria's).
+    // Always exactly one: the count of shadowed lights is in every shader, a change recompiles them all.
+    const main = hand < 0.5 ? cur : next;
+    sceneState.shadowScene = SCENE_READY[main.name]() ? main.name : "moria";
+    // the swap happens with the shadows faded out: the old scene's go as the glide starts, the new one's come in
+    const away = Math.abs(hand - 0.5) * 2;
+    sceneState.shadowK = away * away * (3 - 2 * away);
+
+    const perspective = camera as THREE.PerspectiveCamera;
+    if (tableW > 0.0001) {
+      const view = tableView(size.width / Math.max(1, size.height));
+      const L = THREE.MathUtils.lerp;
+      // the look: across this scene through the hold, then on round the table to where the next one's hold starts
+      const psiFrom = cur.psi + THREE.MathUtils.clamp(L(view.psi0, view.psi1, hold), 0.2, 1.3);
+      const psiTo = cur.psi + Math.PI / 2 + THREE.MathUtils.clamp(view.psi0, 0.2, 1.3);
+      const psi = L(psiFrom, psiTo, hand) - smoothMouseX.current * MORIA_MOUSE_YAW;
+      const zoomK = smoothZoom.current;
+      const dist = view.dist * L(cur.back, next.back, hand) * (1 - zoomK * 0.55);
+      // the tall scenes (the kings, the door in its cliff): a lower look, a little further in
+      const pitch =
+        view.pitch -
+        L(cur.pitchDrop, next.pitchDrop, hand) -
+        zoomK * THREE.MathUtils.degToRad(7) +
+        smoothMouseY.current * MORIA_MOUSE_PITCH;
+      const reach = view.r + L(cur.reach, next.reach, hand);
+      const groundY = L(cur.frame.groundY, next.frame.groundY, hand);
+      const off = sceneState.roomOffset;
+      _tableTarget.set(
+        off.x + Math.cos(psi) * reach,
+        off.y + groundY + MORIA_TARGET_H,
+        off.z + Math.sin(psi) * reach,
+      );
+      _tablePos.set(
+        _tableTarget.x - Math.cos(psi) * Math.cos(pitch) * dist,
+        _tableTarget.y + Math.sin(pitch) * dist,
+        _tableTarget.z - Math.sin(psi) * Math.cos(pitch) * dist,
+      );
+      // the tall scenes look a little higher (the kings' heads in frame), the camera where it was
+      _tableTarget.y += L(cur.lift, next.lift, hand);
+      _lookM.lookAt(_tablePos, _tableTarget, _up);
+      _tableQ.setFromRotationMatrix(_lookM);
+      camera.position.lerpVectors(_basePos, _tablePos, tableW);
+      camera.quaternion.slerpQuaternions(_roomQ, _tableQ, tableW);
+      sceneState.focus.copy(_tableTarget);
+    } else {
+      camera.position.copy(_basePos);
+      camera.quaternion.copy(_roomQ);
+    }
+    const roomFov = THREE.MathUtils.lerp(ROOM_FOV, PORTRAIT_ROOM_FOV, portraitK);
+    const fov = THREE.MathUtils.lerp(roomFov, tableView(size.width / Math.max(1, size.height)).fov, tableW);
+    // a deeper near plane in the table view: the lens reads depth (focus, contact shadow, the cut line)
+    const near = THREE.MathUtils.lerp(ROOM_NEAR, 0.25, tableW);
+    if (Math.abs(perspective.fov - fov) > 1e-4 || Math.abs(perspective.near - near) > 1e-6) {
+      perspective.fov = fov;
+      perspective.near = near;
+      perspective.updateProjectionMatrix();
+    }
+    if (movementActivity(targetAngle.current, currentAngle.current, smoothMouseX.current - mouseX.current)) {
+      sceneState.lastActivity = performance.now() / 1000;
+    }
+    // in a paper scene's table view (named for the first of them; the room's characters step out for both)
+    const inMoria = tableW > 0.03;
+    // the room's characters stay hidden (their walk and rise below still run, unseen)
+    for (const name of ROOM_CHARACTERS) {
+      const obj = getCachedObject(scene, name);
+      if (obj?.visible) obj.visible = false;
+    }
 
     const walkRoot = getCachedObject(scene, "character_walk_root");
     const idleRoot = getCachedObject(scene, "character_idle_root");
@@ -421,10 +598,11 @@ export default function CameraRig({
 
     const sectionFrodoSceneIsVisible = frodoInBoatIsVisible;
 
+    // In Moria's table view the room-sized walkers would stand over the miniature: they wait below the floor
     const targetWalkY =
-      isMoving && walkCharacterIsVisible ? WALK_Y_MOVING : WALK_Y_STOPPED;
+      isMoving && walkCharacterIsVisible && !inMoria ? WALK_Y_MOVING : WALK_Y_STOPPED;
     const targetIdleY =
-      isMoving || sectionFrodoSceneIsVisible ? IDLE_Y_MOVING : IDLE_Y_STOPPED;
+      isMoving || sectionFrodoSceneIsVisible || inMoria ? IDLE_Y_MOVING : IDLE_Y_STOPPED;
 
     walkY.current += (targetWalkY - walkY.current) * sectionSwapSmoothing;
     idleY.current += (targetIdleY - idleY.current) * sectionSwapSmoothing;
@@ -609,7 +787,7 @@ export default function CameraRig({
       normalizedGollumAngle < GOLLUM_GO_DOWN_AT;
 
     const targetGollumY =
-      gollumInBalrogWindow && isMoving ? GOLLUM_Y : GOLLUM_Y_HIDDEN;
+      gollumInBalrogWindow && isMoving && !inMoria ? GOLLUM_Y : GOLLUM_Y_HIDDEN;
     gollumY.current += (targetGollumY - gollumY.current) * sectionSwapSmoothing;
 
     gollumRoot.position.set(gx, gollumY.current, gz);
