@@ -13,6 +13,14 @@ interface Project {
 
 const PROJECTS: Project[] = [
   {
+    id: "hum-house",
+    title: "Hum House - Virtual Coworking",
+    description:
+      "Live video rooms where people work beside each other, with scheduling, payments, and an animated cut-paper owlet.",
+    previewImage: "/projects/hum-house.webp",
+    liveUrl: "https://joinhumhouse.com",
+  },
+  {
     id: "perry",
     title: "Perry - Agentic Coding Harness",
     description:

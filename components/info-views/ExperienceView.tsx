@@ -4,6 +4,24 @@ import Image from "next/image";
 
 const EXPERIENCE = [
   {
+    company: "Hum House",
+    role: "Founder · Building solo",
+    date: "Nov 2026 — Present",
+    image: "/experience/humhouse-icon.png",
+    imageClassName: "bg-[#fbf7ee] object-cover",
+    summary:
+      "Designing and building joinhumhouse.com, live video coworking rooms on Next.js, Postgres and self-hosted LiveKit, with payments and an animated cut-paper owlet companion.",
+  },
+  {
+    company: "Code SamDevX, Mumbai",
+    role: "Frontend Developer · Full-time",
+    date: "Jul 2026 — Present",
+    image: "/experience/mrmanager-icon.png",
+    imageClassName: "bg-[#FFD257] object-cover",
+    summary:
+      "Building Mr. Manager, an app for running academies (batches, attendance, fees, renewals): the provider web app and the Astro marketing site.",
+  },
+  {
     company: "DarDoc, Dubai",
     role: "Frontend Developer · Full-time",
     date: "Dec 2024 — Jan 2026",
@@ -25,7 +43,7 @@ const EXPERIENCE = [
 
 export default function ExperienceView() {
   return (
-    <div className="relative h-auto min-h-0 overflow-visible text-[#2a251f] md:h-full md:overflow-hidden md:min-h-0">
+    <div className="relative h-auto min-h-0 overflow-visible pb-2 text-[#2a251f]">
       <div className="space-y-9 pt-1 md:space-y-10">
         {EXPERIENCE.map((item, index) => (
           <article

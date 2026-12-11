@@ -18,6 +18,7 @@ const TECH_ICONS: Record<string, string> = {
   Postgres: "/tech/postgres.svg",
   Vercel: "/tech/vercel.svg",
   AWS: "/tech/aws.svg",
+  "Claude Code": "/tech/claude.svg",
 };
 
 function TechIcon({ name }: { name: string }) {
@@ -95,6 +96,12 @@ export default function AboutView() {
           deploy and maintain projects on <MobileTechWord>Vercel</MobileTechWord> and
           <MobileTechWord>AWS</MobileTechWord>.
         </p>
+
+        <p className="m-0">
+          I love building with <MobileTechWord>Claude Code</MobileTechWord>. AI lets me try new
+          animation styles, interactions, and wild ideas fast, then keep the ones
+          that feel right.
+        </p>
       </div>
 
       <div className="clear-left mt-7 hidden text-[clamp(14px,0.95vw,18px)] font-semibold leading-[1.55] text-[#3d3830] md:block [&>p+p]:mt-4">
@@ -120,6 +127,12 @@ export default function AboutView() {
           <TechChip>Stripe</TechChip>, then
           deploy and maintain projects on <TechChip>Vercel</TechChip> and
           <TechChip>AWS</TechChip>.
+        </p>
+
+        <p className="m-0">
+          I love building with <TechChip>Claude Code</TechChip>. AI lets me try new
+          animation styles, interactions, and wild ideas fast, then keep the ones
+          that feel right.
         </p>
       </div>
     </div>
